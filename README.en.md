@@ -18,7 +18,7 @@ The mock review skill ships with a generic five-criterion internal rubric. It is
 
 - Academic master's: four weighted criteria (topic and literature review 20%, research design/experiments/conclusions 30%, rigor and writing 20%, research outcomes 30%); a total of 75 or above counts as agreeing to the defense.
 - Blind-review pass rules, extra-review and re-review conditions, and the risk band derived for a single simulated score.
-- Professional master's (Electronic Information and other engineering categories): thesis types and the conclusion format of the review form.
+- Professional master's (Electronic Information and other engineering categories): a four-criterion weighted form for each of five thesis types (topic and literature review 10%, content and methods 45%, outcomes 30%, writing 15%); 75 or above likewise counts as agreeing to the defense.
 - Pre-submission gates: similarity-check ratio, anonymization of the blind version, pre-defense.
 - Report blocks and checker profiles: `--profile zstu-academic` or `--profile zstu-professional`.
 

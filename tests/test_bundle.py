@@ -45,7 +45,6 @@ class Installer(unittest.TestCase):
     def test_symlink(self):
         with tempfile.TemporaryDirectory() as t:
             d=Path(t); (d/'review-thesis-integrity').symlink_to(d/'missing'); self.assertNotEqual(self.run_install(d,'review-thesis-integrity').returncode,0)
-if __name__=='__main__': unittest.main()
 
 
 # ---- 浙江理工大学评阅配置（zstu-review-profile.md）----
@@ -53,22 +52,25 @@ if __name__=='__main__': unittest.main()
 PROFILE=ROOT/'skills/review-masters-thesis-blind/references/zstu-review-profile.md'
 def fenced(marker):
     return next(b for b in re.findall(r'(?ms)^\s*```markdown[^\n]*\n(.*?)^\s*```',PROFILE.read_text(encoding='utf-8')) if marker in b)
-def zexpected(scores):
-    total=sum(Decimal(w)*v for (_,_,_,w),v in zip(checker.ZSTU_ROWS,scores))
+ACADEMIC='浙江理工大学学术型硕士学位论文评阅意见书（盲审版）'
+PROFESSIONAL='浙江理工大学工程硕士学位论文评阅意见书（盲审版）'
+def zexpected(rows,scores):
+    total=sum(Decimal(w)*v for (_,_,_,w),v in zip(rows,scores))
     return total,*checker.zstu_band(total)
-def zreport(scores=(80,80,80,80),total=None,band=None,line=None,p0='否',concl=None):
-    exp=zexpected(scores)
-    rows=[f'| {n}（{l}） | {v} | {shown} | |' for (n,l,shown,_),v in zip(checker.ZSTU_ROWS,scores)]
-    return '\n'.join(['## 5. 评分汇总','- 采用的评阅表：浙江理工大学学术型硕士学位论文评阅意见书（盲审版）','- 评阅配置版本：zstu-review-profile.md，核实日期 2026-12-08',*rows,f'| 总分 | {total if total is not None else exp[0]} | 100% | |',f'- 单份风险区间：{band or exp[1]}',f'- 是否达到同意答辩线：{line or ("是" if exp[0]>=75 else "否")}',f'- 影响核心成立性的未解决P0：{p0}',f'- 盲审结论判断：{concl or exp[2]}'])
-def preport(kind='应用研究',p0='否',dec='修改后答辩'):
-    return '\n'.join(['## 5. 评阅结论','- 采用的评阅书：浙江理工大学硕士专业学位论文评阅意见书',f'- 论文类型：{kind}','- 评阅配置版本：zstu-review-profile.md，核实日期 2026-12-08',f'- 影响核心成立性的未解决P0：{p0}',f'- 是否同意进行学位（毕业）论文答辩：{dec}'])
+def zreport(scores=(80,80,80,80),rows=checker.ZSTU_ROWS,kind=None,total=None,band=None,line=None,p0='否',concl=None):
+    exp=zexpected(rows,scores)
+    table=[f'| {n}（{l}） | {v} | {shown} | |' for (n,l,shown,_),v in zip(rows,scores)]
+    head=['## 5. 评分汇总',f'- 采用的评阅{"书" if kind else "表"}：{PROFESSIONAL if kind else ACADEMIC}']+([f'- 论文类型：{kind}'] if kind else [])
+    return '\n'.join([*head,'- 评阅配置版本：zstu-review-profile.md，核实日期 2026-12-08',*table,f'| 总分 | {total if total is not None else exp[0]} | 100% | |',f'- 单份风险区间：{band or exp[1]}',f'- 是否达到同意答辩线：{line or ("是" if exp[0]>=75 else "否")}',f'- 影响核心成立性的未解决P0：{p0}',f'- 盲审结论判断：{concl or exp[2]}'])
+PRO=checker.ZSTU_PRO_ROWS
+def preport(scores=(80,80,80,80),kind='应用研究',**kw): return zreport(scores,rows=PRO.get(kind,[]),kind=kind,**kw)
 
 class CheckerZstuAcademic(unittest.TestCase):
     def test_valid_and_detected(self):
         self.assertFalse(checker.check(zreport())[0]); self.assertEqual(checker.detect_profile(zreport()),'zstu-academic')
     def test_weighted_total(self):
         # 90/60/90/60 averages to 75 but weighs 72: an equal-weight total must be rejected.
-        self.assertEqual(zexpected((90,60,90,60))[0],Decimal('72.0')); self.assertTrue(checker.check(zreport((90,60,90,60),total=75))[0])
+        self.assertEqual(zexpected(checker.ZSTU_ROWS,(90,60,90,60))[0],Decimal('72.0')); self.assertTrue(checker.check(zreport((90,60,90,60),total=75))[0])
     def test_band(self): self.assertTrue(checker.check(zreport((90,60,90,60),band='75至不足85分'))[0])
     def test_line(self): self.assertTrue(checker.check(zreport((80,60,80,80),line='是'))[0])
     def test_conclusion(self): self.assertTrue(checker.check(zreport((80,40,80,80),concl='达到同意答辩线'))[0])
@@ -89,10 +91,21 @@ class CheckerZstuAcademic(unittest.TestCase):
 
 class CheckerZstuProfessional(unittest.TestCase):
     def test_valid_and_detected(self):
+        # A professional report also names criterion A "选题与综述"; it must not be read as academic.
         self.assertFalse(checker.check(preport())[0]); self.assertEqual(checker.detect_profile(preport()),'zstu-professional')
-    def test_p0(self): self.assertTrue(checker.check(preport(p0='是',dec='同意'))[0])
-    def test_type(self): self.assertTrue(checker.check(preport(kind='案例分析'))[0])
-    def test_template_unfilled(self): self.assertTrue(checker.check(fenced('## 5. 评阅结论'))[0])
+    def test_weights_differ_from_academic(self):
+        # 90/60/60/90 weighs 67.5 on the professional form (触发加审) but 75 on the academic form.
+        self.assertEqual(zexpected(PRO['产品研发'],(90,60,60,90))[0],Decimal('67.5'))
+        wrong=preport((90,60,60,90),kind='产品研发',total=75,band='75至不足85分',line='是',concl='达到同意答辩线')
+        self.assertTrue(checker.check(wrong)[0])
+    def test_each_type(self):
+        for kind in checker.ZSTU_TYPES: self.assertFalse(checker.check(preport(kind=kind))[0],kind)
+    def test_unknown_type(self): self.assertTrue(checker.check(preport(kind='案例分析'))[0])
+    def test_rows_must_match_type(self):
+        # 应用研究 row names under a declared 调研报告 type: the B and C rows do not match.
+        self.assertTrue(checker.check(zreport(rows=PRO['应用研究'],kind='调研报告'))[0])
+    def test_p0(self): self.assertTrue(checker.check(preport(p0='是'))[0])
+    def test_template_unfilled(self): self.assertTrue(checker.check(fenced('- 论文类型：'))[0])
 
 class CheckerCli(unittest.TestCase):
     def run_cli(self,text,*args):
@@ -102,6 +115,8 @@ class CheckerCli(unittest.TestCase):
     def test_profile_flag(self):
         self.assertEqual(self.run_cli(zreport(),'--profile','zstu-academic').returncode,0)
         self.assertEqual(self.run_cli(zreport(),'--profile','internal').returncode,1)
+        self.assertEqual(self.run_cli(preport(),'--profile','zstu-professional').returncode,0)
+        self.assertEqual(self.run_cli(preport(),'--profile','zstu-academic').returncode,1)
     def test_usage(self):
         self.assertEqual(self.run_cli('局部预审').returncode,1)
         script=ROOT/'skills/review-masters-thesis-blind/scripts/check_review_consistency.py'

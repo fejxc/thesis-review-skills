@@ -4,7 +4,7 @@
 Profiles (chosen with --profile, otherwise detected from section 5):
   internal           five-criterion internal rubric, equal weights (review-rubric.md)
   zstu-academic      浙江理工大学学术型硕士评阅意见书, weights 0.2/0.3/0.2/0.3 (zstu-review-profile.md)
-  zstu-professional  浙江理工大学硕士专业学位评阅意见书, conclusion-only form
+  zstu-professional  浙江理工大学工程硕士评阅意见书, weights 0.1/0.45/0.3/0.15, row names by thesis type
 """
 import argparse
 import re
@@ -18,23 +18,34 @@ ZSTU_ROWS = [('选题与综述','A','20%','0.2'),
              ('研究方案、实验设计、数据处理与结论','B','30%','0.3'),
              ('论文的严谨性和写作水平','C','20%','0.2'),
              ('学术成果','D','30%','0.3')]
+_ZSTU_PRO_A = ('选题与综述','A','10%','0.1')
+_ZSTU_PRO_D = ('写作规范','D','15%','0.15')
+# Professional (工程硕士) review form: A and D are shared, B and C depend on the thesis type.
+ZSTU_PRO_ROWS = {kind: [_ZSTU_PRO_A, (b,'B','45%','0.45'), (c,'C','30%','0.3'), _ZSTU_PRO_D] for kind,b,c in [
+    ('产品研发','研发内容与方法','产品实用性与创新性'),
+    ('应用研究','研究内容与方法','研究成果'),
+    ('工程／项目管理','研究内容与方法','研究成果'),
+    ('工程设计','设计内容与方法','设计成果'),
+    ('调研报告','调研内容与方法','调研成果')]}
+ZSTU_TYPES = list(ZSTU_PRO_ROWS)
 # Minimum total, risk band shown in the report, 盲审结论判断 derived for one review copy.
 ZSTU_BANDS = [(Decimal(85),'85分及以上','达到同意答辩线'),
               (Decimal(75),'75至不足85分','达到同意答辩线'),
               (Decimal(70),'70至不足75分','低于同意答辩线'),
               (Decimal(60),'60至不足70分','触发加审'),
               (None,'不足60分','不满足通过条件')]
-ZSTU_TYPES = ['应用研究','产品研发','工程设计','工程／项目管理','调研报告']
-ZSTU_DECISIONS = ['同意','修改后答辩','修改后送原专家再审','不同意']
+ZSTU_PASS_LINE = Decimal(75)
 
 PROFILES = {
-    'internal': {'section':'评分汇总','detect':'选题与研究意义','total':'内部参考总分',
+    'internal': {'section':'评分汇总','detect':['选题与研究意义'],'total':'内部参考总分',
                  'rows':[(name,'',None,'0.2') for name in CRITERIA],
                  'missing':'缺少评分汇总：仅核对完整默认模板，不适用于局部预审或学校自定义标准。'},
-    'zstu-academic': {'section':'评分汇总','detect':'选题与综述','total':'总分','rows':ZSTU_ROWS,
+    # Listed before zstu-academic: a professional report names criterion A "选题与综述" as well.
+    'zstu-professional': {'section':'评分汇总','total':'总分','rows':None,
+                          'detect':['论文类型','研发内容与方法','研究内容与方法','设计内容与方法','调研内容与方法'],
+                          'missing':'缺少评分汇总：仅核对采用 zstu-review-profile.md 的完整专业型报告。'},
+    'zstu-academic': {'section':'评分汇总','detect':['选题与综述'],'total':'总分','rows':ZSTU_ROWS,
                       'missing':'缺少评分汇总：仅核对采用 zstu-review-profile.md 的完整学术型报告。'},
-    'zstu-professional': {'section':'评阅结论','detect':'是否同意进行学位（毕业）论文答辩','total':None,'rows':[],
-                          'missing':'缺少评阅结论：仅核对采用 zstu-review-profile.md 的完整专业型报告。'},
 }
 
 def strip_fenced(text):
@@ -46,11 +57,11 @@ def section5(text, title):
     return m.group(1) if m else None
 
 def detect_profile(text):
-    """Return the profile key that the report's section 5 matches, or None."""
+    """Return the first profile key whose markers appear in the report's section 5, or None."""
     clean = strip_fenced(text)
     for key,p in PROFILES.items():
         s = section5(clean, p['section'])
-        if s and p['detect'] in s: return key
+        if s and any(marker in s for marker in p['detect']): return key
     return None
 
 def zstu_band(total):
@@ -106,12 +117,18 @@ def check_internal(s):
     elif objection=='存在重大异议': warnings.append('未识别到默认硬规则触发项，请人工核验异议依据。')
     return errors,warnings
 
-def check_zstu_academic(s):
+def check_zstu(s, rows):
+    """Check a Zhejiang Sci-Tech University report. rows is the criterion list, or None when it
+    depends on the declared thesis type (professional form)."""
     errors, warnings = [], []
-    take(errors, s.field('采用的评阅表', r'[^\n]+', '采用的评阅表'))
+    take(errors, s.field('采用的评阅[表书]', r'[^\n]+', '采用的评阅表/评阅书'))
+    if rows is None:
+        kind = take(errors, s.field('论文类型', '|'.join(map(re.escape,ZSTU_TYPES)), '论文类型'))
+        rows = ZSTU_PRO_ROWS.get(kind, [])
+        if not rows: errors.append('无法确定论文类型，未核对分项评分行。')
     take(errors, s.field('评阅配置版本', r'[^\n]+', '评阅配置版本'))
     scores = []
-    for name,letter,_,weight in ZSTU_ROWS:
+    for name,letter,_,weight in rows:
         row = re.escape(name)+r'(?:\s*[（(]\s*'+letter+r'\s*[）)])?'
         v = take(errors, s.number(row, f'{name}（{letter}）'))
         if v is not None: scores.append((Decimal(weight),v))
@@ -123,36 +140,29 @@ def check_zstu_academic(s):
     concl = take(errors, s.field('盲审结论判断', '|'.join(map(re.escape,decisions)), '盲审结论判断'))
     if len(scores)==4 and total is not None:
         weighted = sum(w*v for w,v in scores)
-        if abs(weighted-total)>Decimal('0.05'): errors.append(f'总分与加权计算结果不符（0.2A+0.3B+0.2C+0.3D 应为 {weighted:f}）')
+        formula = '+'.join(weight+letter for _,letter,_,weight in rows)
+        if abs(weighted-total)>Decimal('0.05'): errors.append(f'总分与加权计算结果不符（{formula} 应为 {weighted:f}）')
         want_band, want_concl = zstu_band(weighted)
         if band and band!=want_band: errors.append(f'单份风险区间与总分不符（应为 {want_band}）')
-        want_line = '是' if weighted>=75 else '否'
+        want_line = '是' if weighted>=ZSTU_PASS_LINE else '否'
         if line and line!=want_line: errors.append(f'是否达到同意答辩线与总分不符（应为 {want_line}）')
         if concl and concl!=want_concl: errors.append(f'盲审结论判断与总分不符（应为 {want_concl}）')
-        if p0=='是' and weighted>=75: errors.append('存在未解决P0，总分不得达到同意答辩线；请复核B、D项评分或P0判定。')
-        if weighted>=75 and any(v<60 for _,v in scores): warnings.append('有分项低于60分但总分达到同意答辩线，请人工核验是否属于核心硬伤。')
+        if p0=='是' and weighted>=ZSTU_PASS_LINE: errors.append('存在未解决P0，总分不得达到同意答辩线；请复核B、C或B、D项评分或P0判定。')
+        if weighted>=ZSTU_PASS_LINE and any(v<60 for _,v in scores): warnings.append('有分项低于60分但总分达到同意答辩线，请人工核验是否属于核心硬伤。')
     return errors,warnings
 
-def check_zstu_professional(s):
-    errors = []
-    take(errors, s.field('采用的评阅书', r'[^\n]+', '采用的评阅书'))
-    take(errors, s.field('论文类型', '|'.join(map(re.escape,ZSTU_TYPES)), '论文类型'))
-    take(errors, s.field('评阅配置版本', r'[^\n]+', '评阅配置版本'))
-    p0 = take(errors, s.field('影响核心成立性的未解决P0', r'是|否', '影响核心成立性的未解决P0'))
-    decision = take(errors, s.field(re.escape('是否同意进行学位（毕业）论文答辩'), '|'.join(map(re.escape,ZSTU_DECISIONS)), '是否同意进行学位（毕业）论文答辩'))
-    if p0=='是' and decision=='同意': errors.append('存在未解决P0，不得给出“同意”答辩结论。')
-    return errors,[]
-
-CHECKERS = {'internal':check_internal, 'zstu-academic':check_zstu_academic, 'zstu-professional':check_zstu_professional}
+CHECKERS = {'internal':check_internal,
+            'zstu-academic':lambda s: check_zstu(s, ZSTU_ROWS),
+            'zstu-professional':lambda s: check_zstu(s, None)}
 
 def check(text, profile=None):
     """Return (errors, warnings). profile is None/'auto' for detection or a key of PROFILES."""
     if profile not in (None,'auto',*PROFILES): raise ValueError(f'unknown profile: {profile}')
     key = profile if profile in PROFILES else detect_profile(text)
-    p = PROFILES[key or 'internal']
-    s = section5(strip_fenced(text), p['section'])
-    if s is None: return [p['missing']], []
-    return CHECKERS[key or 'internal'](Section(s))
+    key = key or 'internal'
+    s = section5(strip_fenced(text), PROFILES[key]['section'])
+    if s is None: return [PROFILES[key]['missing']], []
+    return CHECKERS[key](Section(s))
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Check scoring fields of a complete Markdown review report.')
