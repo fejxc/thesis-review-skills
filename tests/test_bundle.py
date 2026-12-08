@@ -133,6 +133,10 @@ class SchoolProfile(unittest.TestCase):
         # The school profile quotes official documents only; experience-based guidance lives in the self-check.
         for word in ('经验总结','经验参考','小红书','3～5'): self.assertNotIn(word,PROFILE.read_text(encoding='utf-8'))
         self.assertIn('不是任何学校的规定',SELF_CHECK.read_text(encoding='utf-8'))
+    def test_bundle_entry_lists_every_skill(self):
+        # Clients that install the repository as one skill need a top-level SKILL.md routing to all sub-skills.
+        listed=set(re.findall(r'skills/([\w.-]+)/SKILL\.md',(ROOT/'SKILL.md').read_text(encoding='utf-8')))
+        self.assertEqual(listed,{p.name for p in (ROOT/'skills').iterdir() if p.is_dir()})
     def test_validate(self):
         self.assertEqual(subprocess.run([sys.executable,str(ROOT/'scripts/validate_skills.py')],capture_output=True).returncode,0)
 

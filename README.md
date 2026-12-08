@@ -1,6 +1,6 @@
 # Thesis Review Skills · 学位论文审查技能包
 
-[English](README.en.md) · v0.4.0 · MIT
+[English](README.en.md) · v0.4.1 · MIT
 
 面向计算机及相关学科硕士论文的五项独立 Agent Skills。让 AI 从研究问题、创新贡献、实验可信度、跨章逻辑和系统实现出发，给出有证据位置、修改优先级及验收条件的审查意见，而不只是语言润色。
 
@@ -30,12 +30,16 @@
 
 技能包另附一份**送审前自查清单**（[`pre-submission-self-check.md`](skills/review-masters-thesis-blind/references/pre-submission-self-check.md)）：作者视角的经验性清单，已标明不是学校规定。它把四类高风险情况、研究逻辑链、创新成立五问和 21 项自查对应到评阅表项目与负责核验的技能；其中的参考数量只作提示，不作为扣分依据。
 
-## 快速安装
+## 安装
 
-下载或克隆仓库后，在仓库根目录运行（路径以实际 Agent 配置为准）：
+两种方式任选其一。不要在同一台机器上重复使用，否则子技能会被发现两次。
+
+**整包安装**：在支持“从仓库地址安装技能”的客户端里直接填写本仓库地址。仓库根目录的 `SKILL.md` 是入口，客户端把整个仓库装成一个技能，由入口按任务分发到五个子技能。下载压缩包后解压到技能目录也是同样的效果。
+
+**分开安装**：下载或克隆仓库后，在仓库根目录运行（路径以实际 Agent 配置为准）：
 
 ```bash
-# 安装全部
+# 安装全部五个，各自成为独立技能
 bash install.sh "$HOME/.agents/skills"
 # 或仅安装某一个
 bash install.sh "$HOME/.agents/skills" review-masters-thesis-blind

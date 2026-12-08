@@ -1,6 +1,6 @@
 # Thesis Review Skills
 
-[中文](README.md) · v0.4.0 · MIT
+[中文](README.md) · v0.4.1 · MIT
 
 Five independent, Chinese-language Agent Skills for evidence-grounded internal reviews of master's theses in computer science and related fields, covering academic and professional degrees and thesis types such as machine-learning experiments, information retrieval, NLP, computer vision and software systems. Specialist guidance for a research paradigm or a school's review form is loaded only when relevant, never imposed on every thesis.
 
@@ -28,7 +28,11 @@ The mock review skill also ships a **pre-submission self-check** ([`pre-submissi
 
 ## Installation
 
-From the repository root, use Bash on macOS, Linux or WSL:
+Pick one of the two methods. Do not mix them on one machine, or the sub-skills will be discovered twice.
+
+**Whole bundle**: in a client that installs skills from a repository URL, point it at this repository. The top-level `SKILL.md` is the entry point; the client installs the repository as one skill, and the entry point routes each task to one of the five sub-skills. Unzipping a downloaded archive into the skills directory works the same way.
+
+**Separate skills**: from the repository root, use Bash on macOS, Linux or WSL:
 
 ```bash
 bash install.sh "$HOME/.agents/skills"
