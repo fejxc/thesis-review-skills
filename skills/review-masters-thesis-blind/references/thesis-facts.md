@@ -5,7 +5,7 @@
 ## 1. Thesis map
 
 - Working title:
-- Discipline / degree type:
+- Discipline / degree type (academic or professional; for professional degrees add the thesis type, e.g. applied research):
 - Research domain:
 - Current version and date:
 - Chapter structure:

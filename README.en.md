@@ -1,6 +1,6 @@
 # Thesis Review Skills
 
-[中文](README.md) · v0.3.0 · MIT
+[中文](README.md) · v0.4.0 · MIT
 
 Five independent, Chinese-language Agent Skills for evidence-grounded internal reviews of master's theses in computer science and related fields, covering academic and professional degrees and thesis types such as machine-learning experiments, information retrieval, NLP, computer vision and software systems. Specialist guidance for a research paradigm or a school's review form is loaded only when relevant, never imposed on every thesis.
 
@@ -23,6 +23,8 @@ The mock review skill ships with a generic five-criterion internal rubric. It is
 - Report blocks and checker profiles: `--profile zstu-academic` or `--profile zstu-professional`.
 
 A profile quotes only publicly issued documents, cites each source and records what could not be verified. The school's current documents always take precedence. Other schools can be added in the same format.
+
+The mock review skill also ships a **pre-submission self-check** ([`pre-submission-self-check.md`](skills/review-masters-thesis-blind/references/pre-submission-self-check.md)): an author-side checklist distilled from publicly circulated blind-review experience. It is labelled as experience-based, not school policy, and maps four common failure patterns and 21 self-check items to review-form criteria and to the skill that verifies each. Its reference counts (baselines, datasets) are hints, not deductions.
 
 ## Installation
 

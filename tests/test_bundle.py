@@ -50,6 +50,7 @@ class Installer(unittest.TestCase):
 # ---- 浙江理工大学评阅配置（zstu-review-profile.md）----
 
 PROFILE=ROOT/'skills/review-masters-thesis-blind/references/zstu-review-profile.md'
+SELF_CHECK=ROOT/'skills/review-masters-thesis-blind/references/pre-submission-self-check.md'
 def fenced(marker):
     return next(b for b in re.findall(r'(?ms)^\s*```markdown[^\n]*\n(.*?)^\s*```',PROFILE.read_text(encoding='utf-8')) if marker in b)
 ACADEMIC='浙江理工大学学术型硕士学位论文评阅意见书（盲审版）'
@@ -128,6 +129,10 @@ class SchoolProfile(unittest.TestCase):
         cited={int(n) for n in re.findall(r'来源\s*(\d+)',body)}
         have={int(n) for n in re.findall(r'(?m)^(\d+)\.\s',listed)}
         self.assertTrue(cited); self.assertLessEqual(cited,have); self.assertEqual(have,set(range(1,len(have)+1)))
+    def test_heuristics_stay_out_of_school_profile(self):
+        # The school profile quotes official documents only; experience-based guidance lives in the self-check.
+        for word in ('经验总结','经验参考','小红书','3～5'): self.assertNotIn(word,PROFILE.read_text(encoding='utf-8'))
+        self.assertIn('不是任何学校的规定',SELF_CHECK.read_text(encoding='utf-8'))
     def test_validate(self):
         self.assertEqual(subprocess.run([sys.executable,str(ROOT/'scripts/validate_skills.py')],capture_output=True).returncode,0)
 
