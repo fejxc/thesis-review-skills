@@ -24,12 +24,14 @@ Suggested status values: `SUPPORTED`, `SUPPORTED_WITH_BOUNDARY`, `INSUFFICIENT_E
 
 ## 3. Evaluation protocol
 
+Adapt the fields to the thesis paradigm. The retrieval-specific line only applies to search and ranking theses.
+
 - Datasets and versions:
-- Splits and query/document counts:
-- Candidate pool(s):
-- Labels / qrels and coverage:
-- Metrics and denominator definitions:
-- Seeds and model versions:
+- Splits and sample / query counts, including any grouping used to prevent leakage:
+- Task units and evaluation scope (for retrieval: candidate pool(s)):
+- Labels / qrels, annotation protocol and coverage:
+- Metrics, averaging and denominator definitions:
+- Seeds, repeated runs and model versions:
 - Baselines and training conditions:
 - Statistical tests and confidence intervals:
 - Frozen reports / source files:
