@@ -30,7 +30,9 @@ The mock review skill also ships a **pre-submission self-check** ([`pre-submissi
 
 Pick one of the two methods. Do not mix them on one machine, or the sub-skills will be discovered twice.
 
-**Whole bundle**: in a client that installs skills from a repository URL, point it at this repository. The top-level `SKILL.md` is the entry point; the client installs the repository as one skill, and the entry point routes each task to one of the five sub-skills. Unzipping a downloaded archive into the skills directory works the same way.
+**Whole bundle**, for clients that install skills from a repository URL and allow multi-file sources: use this repository's URL. The top-level `SKILL.md` is the entry point; the client installs the repository as one skill, and the entry point routes each task to one of the five sub-skills.
+
+Note: some clients (e.g., PopAgent) require an install source with **exactly one SKILL.md** and reject multi-skill repositories. For those, use the separate installation below, or download a single-skill archive from the [releases page](https://github.com/fejxc/thesis-review-skills/releases) (each archive's top level is one skill folder with one SKILL.md).
 
 **Separate skills**: from the repository root, use Bash on macOS, Linux or WSL:
 
