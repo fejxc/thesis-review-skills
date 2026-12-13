@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+- 新增只读盲审稿件预检脚本 `check_blind_manuscript.py`：支持 `.docx` 元数据/页眉页脚/批注、`.tex` 目录递归展开（忽略注释行）与 `.bib` 核对、`.pdf` 内置 Info/XMP 元数据扫描（安装 `pdftotext` 或 `pypdf` 时分页提取正文，否则标为 `NOT_CHECKED`）及 `.md`/`.txt` 匿名与编号引用交叉检查，支持 `--redact-term`、`--check-citations` 与 `--outline`。
+- 整体性审查新增通用 `L0–L11` 细则指南 `generic-layer-guide.md`（涵盖视觉、NLP、大模型、软件与系统工程，并在 L4 纳入参考文献交叉核验）；证据审计新增 `non-ml-evidence-checklist.md`（覆盖系统基准尾延迟/可扩展性、产品研发/工程设计、工程／项目管理与调研报告），系统审计补充尾延迟、耗时拆解与安全隐私边界项。
+- 浙江理工大学配置按学位类型拆分按需加载：`zstu-review-profile.md` 保留通用规则、通过线与匿名预检，评阅细则与替换块拆入 `zstu-academic-form.md` 与 `zstu-professional-form.md`。
+- 自查清单 `pre-submission-self-check.md` 改用语义维度（`选题与综述 / 内容与方法 / 成果与创新 / 写作与规范 / 送审门槛`）并附三套口径对照表；`thesis-facts.md` 中文化并改为按需读取。
+- `check_review_consistency.py` 增强：新增第 4/5/6 节联动校验、兼容半角 `工程/项目管理` 与常见括号附注及分数格式、区分未识别学校口径与缺失第 5 节、拦截跨分数线四舍五入偏差。
+- `validate_skills.py` 支持多行 YAML 标量、`references/*.md` 递归链接校验与孤立文件检测；`install.sh` 复制时自动剔除 `__pycache__`/`.DS_Store` 并新增 `--update` 升级选项（仍拒绝覆盖符号链接）。
+- 明确五个子技能的触发描述边界，并在模拟盲审技能中补充长论文三轮阅读策略与流水线衔接规则；测试由 41 项扩充至 68 项。
+
 ## 0.4.1
 - 仓库根目录新增入口 `SKILL.md`，修复按仓库地址安装时报“顶层没有 SKILL.md”：客户端可把整个仓库装成一个技能，由入口把任务分发到五个子技能。原有 `install.sh` 分开安装方式不变。
 - 校验脚本和测试覆盖入口文件。

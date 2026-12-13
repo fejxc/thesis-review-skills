@@ -1,61 +1,61 @@
-# Project Facts Worksheet
+# 项目事实工作表（公开空白模板）
 
-> Copy this blank worksheet to a private workspace outside the repository, then fill it with facts for the thesis currently under review. Do not modify this public template. Treat entries as navigation aids, not authoritative evidence. Verify every important claim against the current thesis, frozen protocol, source results, and implementation records. Leave unknown fields blank or mark them `NOT_CHECKED`; do not guess. Keep this project-specific worksheet out of public releases unless its owner has approved disclosure.
+> 需要为单篇论文建立独立跟踪台账时，将本空白模板复制到仓库外的私有工作区再填写，不要修改仓库内的公开模板。表内条目仅作定位线索，不能替代权威证据；每项重要主张仍需对照当前有效论文、冻结协议、原始结果与实现记录核验。未知项留空或记为 `NOT_CHECKED`，不要猜测；未经论文所有者许可，勿将已填写的工作表纳入公开发布。
 
-## 1. Thesis map
+## 1. 论文地图
 
-- Working title:
-- Discipline / degree type (academic or professional; for professional degrees add the thesis type, e.g. applied research):
-- Research domain:
-- Current version and date:
-- Chapter structure:
-- Main research question:
-- Subquestions and corresponding chapters:
-- Methods / components:
-- System or engineering work:
+- 拟定题目：
+- 学科 / 学位类型（学术型或专业型；专业型须写明论文类型，如应用研究）：
+- 研究方向：
+- 当前版本与日期：
+- 章节结构：
+- 上位总研究问题：
+- 子问题与章节对应关系：
+- 核心方法 / 组件：
+- 系统或工程实现工作：
 
-## 2. Claim and evidence map
+## 2. 主张—证据台账
 
-| Claim ID | Thesis claim | Location | Evidence source | Evaluation protocol | Status | Allowed conclusion |
+| 主张编号 | 论文主张 | 原文位置 | 证据来源 | 评测协议 | 证据状态 | 允许的结论边界 |
 |---|---|---|---|---|---|---|
 | C1 |  |  |  |  | NOT_CHECKED |  |
 
-Suggested status values: `SUPPORTED`, `SUPPORTED_WITH_BOUNDARY`, `INSUFFICIENT_EVIDENCE`, `CONTRADICTED`, `NOT_CHECKED`.
+证据状态取值：`SUPPORTED`、`SUPPORTED_WITH_BOUNDARY`、`INSUFFICIENT_EVIDENCE`、`CONTRADICTED`、`NOT_CHECKED`。
 
-## 3. Evaluation protocol
+## 3. 评测协议（按研究范式选用）
 
-Adapt the fields to the thesis paradigm. The retrieval-specific line only applies to search and ranking theses.
+按论文所属范式填写适用字段；信息检索专属条目仅用于检索与排序论文，非实验型研究改为记录样本来源、研究设计与分析方法。
 
-- Datasets and versions:
-- Splits and sample / query counts, including any grouping used to prevent leakage:
-- Task units and evaluation scope (for retrieval: candidate pool(s)):
-- Labels / qrels, annotation protocol and coverage:
-- Metrics, averaging and denominator definitions:
-- Seeds, repeated runs and model versions:
-- Baselines and training conditions:
-- Statistical tests and confidence intervals:
-- Frozen reports / source files:
+- 数据集与版本：
+- 数据划分与样本/查询规模（含防泄漏分组方式）：
+- 评测任务单位与范围（检索类写明候选池口径）：
+- 标注规范、标签覆盖度与一致性（检索类写明 qrels 口径）：
+- 指标定义、平均方式与分母规则：
+- 随机种子、重复次数与模型版本：
+- 对比基线与训练/运行条件：
+- 统计检验与置信区间：
+- 冻结报告 / 原始结果文件路径：
 
-## 4. Results and limitations to verify
+## 4. 待核验结果与局限
 
-| Result or limitation | Source file / table | Protocol and version | Verification status | Notes |
+| 结果或局限描述 | 来源文件 / 表格 | 协议与版本 | 核验状态 | 备注 |
 |---|---|---|---|---|
 |  |  |  | NOT_CHECKED |  |
 
-## 5. System implementation map
+## 5. 系统实现台账
 
-| Capability | Claimed status | Code / runtime / test evidence | Verified status | Notes |
+| 声称功能 | 论文宣称状态 | 代码 / 运行日志 / 测试证据 | 核验状态 | 备注 |
 |---|---|---|---|---|
 |  |  |  | NOT_CHECKED |  |
 
-Use `IMPLEMENTED_VERIFIED`, `PARTIALLY_IMPLEMENTED`, `DESIGN_ONLY`, `NOT_IMPLEMENTED`, or `NOT_VERIFIABLE` where applicable.
+实现状态建议取值：`IMPLEMENTED_VERIFIED`、`PARTIALLY_IMPLEMENTED`、`DESIGN_ONLY`、`NOT_IMPLEMENTED`、`NOT_VERIFIABLE`。
 
-## 6. Source priority
+## 6. 来源优先级
 
-1. Current thesis and its explicit version information.
-2. Frozen evaluation protocols, source results, and authoritative reports.
-3. Claim registry or contribution-evidence ledger.
-4. Source code, configurations, runtime logs, and acceptance records.
-5. Historical drafts and discussions, for tracing only.
+1. 当前有效论文及明确的版本信息；
+2. 冻结评测协议、原始结果与权威实验报告；
+3. 主张台账或贡献—证据台账；
+4. 源代码、配置文件、运行日志与验收记录；
+5. 历史草稿与讨论记录（仅作追溯，不覆盖新版裁决）。
 
-Record conflicts and their sources. Do not silently choose the most favorable value.
+发现冲突时须并列记录来源与差异，不得静默采用最有利数值。

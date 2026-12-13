@@ -1,6 +1,6 @@
 # Thesis Review Skills
 
-[中文](README.md) · v0.4.1 · MIT
+[中文](README.md) · v0.5.0 · MIT
 
 Five independent, Chinese-language Agent Skills for evidence-grounded internal reviews of master's theses in computer science and related fields, covering academic and professional degrees and thesis types such as machine-learning experiments, information retrieval, NLP, computer vision and software systems. Specialist guidance for a research paradigm or a school's review form is loaded only when relevant, never imposed on every thesis.
 
@@ -14,7 +14,7 @@ Five independent, Chinese-language Agent Skills for evidence-grounded internal r
 
 ## School profiles
 
-The mock review skill ships with a generic five-criterion internal rubric. It is not the official standard of any school. A school profile replaces that rubric with the school's published review form and pass rules. The bundled profile covers **Zhejiang Sci-Tech University** ([`zstu-review-profile.md`](skills/review-masters-thesis-blind/references/zstu-review-profile.md), Chinese):
+The mock review skill ships with a generic five-criterion internal rubric. It is not the official standard of any school. A school profile replaces that rubric with the school's published review form and pass rules. The bundled profile covers **Zhejiang Sci-Tech University** ([`zstu-review-profile.md`](skills/review-masters-thesis-blind/references/zstu-review-profile.md), routing on demand to [`zstu-academic-form.md`](skills/review-masters-thesis-blind/references/zstu-academic-form.md) or [`zstu-professional-form.md`](skills/review-masters-thesis-blind/references/zstu-professional-form.md), Chinese):
 
 - Academic master's: four weighted criteria (topic and literature review 20%, research design/experiments/conclusions 30%, rigor and writing 20%, research outcomes 30%); a total of 75 or above counts as agreeing to the defense.
 - Blind-review pass rules, extra-review and re-review conditions, and the risk band derived for a single simulated score.
@@ -41,7 +41,7 @@ bash install.sh "$HOME/.agents/skills"
 bash install.sh "$HOME/.agents/skills" review-thesis-evidence-audit
 ```
 
-Adjust the destination to your agent's documented skills directory. Alternatively, copy individual directories under `skills/`. Existing installations are never overwritten by the installer. The package uses the [Agent Skills format](https://agentskills.io/specification); client-specific discovery and tool execution are not universally tested. Instructions and templates are primarily Chinese, not a full English translation.
+Adjust the destination to your agent's documented skills directory. Alternatively, copy individual directories under `skills/`. Existing installations are never overwritten unless `--update` is passed (symlinks are still refused). The package uses the [Agent Skills format](https://agentskills.io/specification); client-specific discovery and tool execution are not universally tested. Instructions and templates are primarily Chinese, not a full English translation.
 
 ## Use
 
@@ -54,6 +54,7 @@ Default behavior is read-only. School rules override the internal rubric. Never 
 ```bash
 python3 -m unittest discover -s tests -v
 python3 scripts/validate_skills.py
+python3 skills/review-masters-thesis-blind/scripts/check_blind_manuscript.py /path/to/thesis_blind.pdf --redact-term Name --check-citations --outline
 python3 skills/review-masters-thesis-blind/scripts/check_review_consistency.py /path/to/report.md
 python3 skills/review-masters-thesis-blind/scripts/check_review_consistency.py /path/to/report.md --profile zstu-academic
 ```

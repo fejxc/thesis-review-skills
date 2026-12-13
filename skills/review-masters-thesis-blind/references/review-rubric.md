@@ -72,7 +72,7 @@
 
 ## 五、学校配置
 
-学校的评阅表、通过线和送审门槛与本内部标准不同时，以学校为准。学校配置放在本技能的 `references/` 下，现有 `zstu-review-profile.md`（浙江理工大学）。一份配置包含：
+学校的评阅表、通过线和送审门槛与本内部标准不同时，以学校为准。学校配置放在本技能的 `references/` 下，现有浙江理工大学配置（主入口 [zstu-review-profile.md](zstu-review-profile.md)，并按学位类型分文件提供 [zstu-academic-form.md](zstu-academic-form.md) 与 [zstu-professional-form.md](zstu-professional-form.md)）。一份配置包含：
 
 1. 学位类型与评阅表的对应；
 2. 评阅表的项目、权重和各档描述，注明来源；

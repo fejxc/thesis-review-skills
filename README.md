@@ -1,6 +1,6 @@
 # Thesis Review Skills · 学位论文审查技能包
 
-[English](README.en.md) · v0.4.1 · MIT
+[English](README.en.md) · v0.5.0 · MIT
 
 面向计算机及相关学科硕士论文的五项独立 Agent Skills。让 AI 从研究问题、创新贡献、实验可信度、跨章逻辑和系统实现出发，给出有证据位置、修改优先级及验收条件的审查意见，而不只是语言润色。
 
@@ -18,7 +18,7 @@
 
 ## 按学校评阅表模拟盲审
 
-模拟盲审默认使用通用五项内部标准，它不是任何学校的官方标准。技能包以“学校配置”收录学校公开发布的评阅表和通过规则，目前包含**浙江理工大学**（[`zstu-review-profile.md`](skills/review-masters-thesis-blind/references/zstu-review-profile.md)）：
+模拟盲审默认使用通用五项内部标准，它不是任何学校的官方标准。技能包以“学校配置”收录学校公开发布的评阅表和通过规则，目前包含**浙江理工大学**（入口 [`zstu-review-profile.md`](skills/review-masters-thesis-blind/references/zstu-review-profile.md)，按学位类型分别加载 [`zstu-academic-form.md`](skills/review-masters-thesis-blind/references/zstu-academic-form.md) 或 [`zstu-professional-form.md`](skills/review-masters-thesis-blind/references/zstu-professional-form.md)）：
 
 - **学术型硕士**：四项加权评分表，选题与综述 20%、研究方案/实验设计/数据处理与结论 30%、严谨性与写作 20%、学术成果 30%；总分 75 分以上视为同意答辩。
 - **盲审通过规则**：两份平均不低于 75 分且单份均不低于 70 分，以及加审、复审和再次送审的条件；并给出单份模拟评分对应的风险区间。
@@ -47,7 +47,7 @@ bash install.sh "$HOME/.agents/skills"
 bash install.sh "$HOME/.agents/skills" review-masters-thesis-blind
 ```
 
-也可以手动复制 `skills/` 中所需的技能目录到 Agent 的技能根目录。安装器适用于 Bash 环境（macOS/Linux/WSL），不会覆盖已有目录。升级时先备份旧目录，再手动替换。技能使用开放的 [Agent Skills 格式](https://agentskills.io/specification)，具体自动发现、工具权限和子 Agent 能力取决于客户端；没有原生支持时可手动提供 `SKILL.md` 及其引用文件。未实测所有客户端。
+也可以手动复制 `skills/` 中所需的技能目录到 Agent 的技能根目录。安装器适用于 Bash 环境（macOS/Linux/WSL），默认不覆盖已有目录；需要升级已安装副本时可加 `--update`（如 `bash install.sh --update "$HOME/.agents/skills"`，仍拒绝覆盖符号链接）。技能使用开放的 [Agent Skills 格式](https://agentskills.io/specification)，具体自动发现、工具权限和子 Agent 能力取决于客户端；没有原生支持时可手动提供 `SKILL.md` 及其引用文件。未实测所有客户端。
 
 ## 使用示例
 
@@ -71,6 +71,8 @@ bash install.sh "$HOME/.agents/skills" review-masters-thesis-blind
 ```bash
 python3 -m unittest discover -s tests -v
 python3 scripts/validate_skills.py
+# 盲审稿件的只读匿名、大纲与引用交叉预检（支持 .docx/.tex/.md/.pdf 元数据；PDF 正文需 pdftotext 或 pypdf）
+python3 skills/review-masters-thesis-blind/scripts/check_blind_manuscript.py /path/to/thesis_blind.pdf --redact-term 姓名 --check-citations --outline
 # 评分报告的字段一致性检查（Python 3.9+）；默认按报告内容识别评分口径，也可用 --profile 指定
 python3 skills/review-masters-thesis-blind/scripts/check_review_consistency.py /path/to/report.md
 python3 skills/review-masters-thesis-blind/scripts/check_review_consistency.py /path/to/report.md --profile zstu-academic
