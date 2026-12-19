@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.1
+- 修复 `check_blind_manuscript.py` 多项实操误报与漏报：
+  - `.docx` 补扫 `<w:delText>` 修订删除文本、`word/_rels/*.xml.rels` 超链接目标 URL 与 `docProps/custom.xml` 自定义属性，并避免文本框/表格嵌套 `<w:p>` 重复计数。
+  - `.pdf` 补齐 `pdfinfo`/`pdftotext` UTF-8 解码与超时保护、Info 字典转义括号解析，并新增无可选文本页（疑似扫描/图片页）告警。
+  - `.tex` 支持嵌套花括号元数据宏（如 `\author{张三\textsuperscript{1}}`、`\thanks{...\textbf{...}}`），目录模式优先从含 `\documentclass` 的主文件遍历并跳过构建产物，支持子目录 `.bib`、去除 `.bib` 注释、识别 `\nocite` 并报告重复 BibTeX key。
+  - 收紧栏目标题判定以消除正文短句误报（如“模型支持个人简历抽取任务。”）；将第三方代码仓库 URL（如 PyTorch/Transformers）降级为 `WARNING`，仅在本文开源语境或命中 `--redact-term` 时报 `LEAK`；新增基金/项目编号泄露检测与“我们在文献[1]中”等中文自引词。
+- 新增 `scripts/package_release.py` 与 `.github/workflows/release.yml`：推送 `v*` tag 时自动校验、测试并打包干净的单技能 `.zip` 附件发布到 GitHub Release（`.gitignore` 忽略 `dist/`）。
+- 通用化 `evidence-audit-protocol.md` 残余检索字段表述，并为 `generic-layer-guide.md` 的 L4/L5/L7/L8/L9 补充简短正反例锚点。
+- 新增对应单元测试，测试总数扩充至 73 项。
+
 ## 0.5.0
 - 新增只读盲审稿件预检脚本 `check_blind_manuscript.py`：支持 `.docx` 元数据/页眉页脚/批注、`.tex` 目录递归展开（忽略注释行）与 `.bib` 核对、`.pdf` 内置 Info/XMP 元数据扫描（安装 `pdftotext` 或 `pypdf` 时分页提取正文，否则标为 `NOT_CHECKED`）及 `.md`/`.txt` 匿名与编号引用交叉检查，支持 `--redact-term`、`--check-citations` 与 `--outline`。
 - 整体性审查新增通用 `L0–L11` 细则指南 `generic-layer-guide.md`（涵盖视觉、NLP、大模型、软件与系统工程，并在 L4 纳入参考文献交叉核验）；证据审计新增 `non-ml-evidence-checklist.md`（覆盖系统基准尾延迟/可扩展性、产品研发/工程设计、工程／项目管理与调研报告），系统审计补充尾延迟、耗时拆解与安全隐私边界项。

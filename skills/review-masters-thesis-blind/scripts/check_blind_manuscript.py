@@ -2,7 +2,7 @@
 """Read-only blind-manuscript inspection, anonymization pre-check, and citation cross-check.
 
 Supports .docx, .tex (file or project directory), .pdf (metadata built-in; full text via
-pdftotext/pypdf/pymupdf if installed), and .md/.txt manuscripts. Python 3.9+ stdlib only.
+pdftotext/pypdf if installed), and .md/.txt manuscripts. Python 3.9+ stdlib only.
 """
 import argparse
 import json
@@ -20,6 +20,7 @@ _LEAK_META_KEYS = (
     'author', 'dc:creator', 'docprops/core.xml:creator', 'lastmodified',
     'company', 'manager', 'advisor', 'supervisor', 'teacher', 'studentid',
     'school', 'college', 'university', 'thanks',
+    '作者', '导师', '学号', '学院', '学校', '单位',
 )
 _COVER_KEY_RE = re.compile(
     r'(?m)^[ \t]*(?:作者姓名|研究生姓名|学生姓名|指导教师|导师姓名|合作导师|学\s*号|所在学院|培养单位)\s*[:：]\s*([^\n]{1,80})'
@@ -27,19 +28,26 @@ _COVER_KEY_RE = re.compile(
 _FORBIDDEN_SEC_RE = re.compile(
     r'(?:致\s*谢|后\s*记|攻读(?:硕士|学位)期间(?:发表|取得)的?(?:学术)?(?:论文|成果)|在学期间(?:发表|参与)|个人简历|作者简介|Acknowledg(?:e)?ments?)'
 )
+_HEADING_PREFIX_RE = re.compile(
+    r'^(?:#{1,6}\s+|第[一二三四五六七八九十百0-9]+[章节]\s*|\\(?:chapter|section|subsection)\*?\{)'
+)
+_SENTENCE_PUNCT_RE = re.compile(r'[。！？；，,;]')
 _SELF_ID_PATTERNS = [
-    ('自引措辞', re.compile(r'(?:本文作者|笔者|本人)在(?:文献|前期|文献\s*[\[〔【]\d+[\]〕】])[^\n]{0,20}(?:提出|发表|构建|设计)')),
+    ('自引措辞', re.compile(r'(?:本文作者|笔者|本人|我们)在(?:文献\s*[\[〔【]\d+[\]〕】]|文献|前期|此前)[^\n]{0,20}(?:提出|发表|构建|设计|开展)|(?:笔者|作者|课题组)(?:此前|前期)(?:工作|研究|发表)')),
     ('团队/实验室/单位名称', re.compile(r'(?:本|我)(?:课题组|实验室|团队)|[\u4e00-\u9fa5A-Za-z0-9]{2,16}(?:重点实验室|工程(?:技术)?(?:研究)?中心|课题组)|[\u4e00-\u9fa5A-Za-z0-9]{1,14}(?:大学|学院|研究院|研究所)[\u4e00-\u9fa5A-Za-z0-9]{0,12}(?:实验室|团队|中心|(?:硕士|专业)?学位论文)')),
-    ('代码仓库链接', re.compile(r'https?://(?:github|gitee)\.com/(?!example|user|xxx|\*\*\*)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', re.IGNORECASE)),
+    ('基金/资助项目编号', re.compile(r'(?:国家自然科学基金|省自然科学基金|国家重点研发计划|省重点研发计划|资助项目|基金项目|项目编号|NSFC|Grant)[^\n。；]{0,24}(?:No\.?\s*)?[A-Za-z0-9][A-Za-z0-9\-]{5,}', re.IGNORECASE)),
     ('邮箱地址', re.compile(r'\b(?!example@|test@|xxx@)[A-Za-z0-9._%+-]+@(?!example\.com|test\.com)[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b')),
 ]
-_TEX_META_RE = re.compile(
-    r'\\(author|advisor|supervisor|teacher|studentid|school|college|university|thanks)\s*(?:\[[^\]]*\])?\s*\{([^{}]*)\}'
-)
+_REPO_URL_RE = re.compile(r'https?://(?:github|gitee)\.com/(?!example|user|xxx|\*\*\*)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', re.IGNORECASE)
+_SELF_REPO_CTX_RE = re.compile(r'(?:本文|本论文|本研究|本项目).{0,10}(?:代码|源码|仓库|地址)|(?:开源|代码)地址|code\s+(?:is\s+)?available', re.IGNORECASE)
+_FUND_MENTION_RE = re.compile(r'(?:国家自然科学基金|省自然科学基金|重点研发计划)')
+_TEX_META_MACROS = ('author', 'advisor', 'supervisor', 'teacher', 'studentid', 'school', 'college', 'university', 'thanks')
+_TEX_META_START_RE = re.compile(r'\\(' + '|'.join(_TEX_META_MACROS) + r')\s*(?:\[[^\]]*\])?\s*\{')
 _TOC_LINE_RE = re.compile(r'(?:\.{3,}|…{2,})\s*\d+\s*$')
 _HEADING_RE = re.compile(
     r'^(?:#{1,4}\s+.+|第[一二三四五六七八九十百0-9]+[章节]\s*[^\n]*|\d+(?:\.\d+){0,2}\s+[^\n]{2,60}|\\(?:chapter|section|subsection)\*?\{[^}]+\})'
 )
+_SKIP_TEX_DIRS = {'build', 'out', '_minted', '.git', '__pycache__'}
 
 
 def _is_masked(val):
@@ -56,10 +64,30 @@ def _snippet(text, start, end, radius=18):
 def _strip_tex_comments(text):
     out = []
     for line in text.splitlines():
-        # Remove unescaped % comments.
         m = re.search(r'(?<!\\)%', line)
         out.append(line[:m.start()] if m else line)
     return '\n'.join(out)
+
+
+def _extract_tex_macros(text):
+    """Extract LaTeX metadata macros with balanced nested braces."""
+    results = []
+    for m in _TEX_META_START_RE.finditer(text):
+        depth = 1
+        i = m.end()
+        while i < len(text) and depth > 0:
+            ch = text[i]
+            if ch == '\\' and i + 1 < len(text):
+                i += 2
+                continue
+            if ch == '{':
+                depth += 1
+            elif ch == '}':
+                depth -= 1
+            i += 1
+        if depth == 0:
+            results.append((m.group(1), text[m.end():i - 1].strip()))
+    return results
 
 
 def _decode_pdf_str(raw_bytes, is_hex=False):
@@ -74,7 +102,35 @@ def _decode_pdf_str(raw_bytes, is_hex=False):
         if data.startswith(b'\xfe\xff'):
             return data[2:].decode('utf-16-be', errors='ignore').strip('\x00 ')
         return data.decode('latin-1', errors='ignore').strip('\x00 ')
-    return raw_bytes.decode('latin-1', errors='ignore').strip()
+    # Unescape PDF literal string escapes such as \(, \), \\.
+    unescaped = re.sub(rb'\\([()\\])', rb'\1', raw_bytes)
+    return unescaped.decode('latin-1', errors='ignore').strip()
+
+
+def _iter_docx_paragraphs(root):
+    """Yield (kind, text) for each <w:p> without duplicating nested textbox/table paragraphs."""
+    for p in root.iter():
+        if p.tag.split('}')[-1] != 'p':
+            continue
+        t_parts = []
+        del_parts = []
+        stack = list(p)
+        while stack:
+            node = stack.pop(0)
+            tag = node.tag.split('}')[-1]
+            if tag == 'p':
+                continue  # Nested paragraph is visited on its own iteration.
+            if tag == 't' and node.text:
+                t_parts.append(node.text)
+            elif tag == 'delText' and node.text:
+                del_parts.append(node.text)
+            stack = list(node) + stack
+        txt = ''.join(t_parts).strip()
+        if txt:
+            yield 'text', txt
+        dtxt = ''.join(del_parts).strip()
+        if dtxt:
+            yield 'del', dtxt
 
 
 def _extract_docx(path):
@@ -91,6 +147,13 @@ def _extract_docx(path):
                 val = (elem.text or '').strip()
                 if tag in _META_LEAK_TAGS and val:
                     metadata[f'{prop}:{tag}'] = val
+        if 'docProps/custom.xml' in names:
+            root = ET.fromstring(zf.read('docProps/custom.xml'))
+            for prop_el in root:
+                pname = prop_el.attrib.get('name', '').strip()
+                val = ''.join(prop_el.itertext()).strip()
+                if pname and val:
+                    metadata[f'docProps/custom.xml:{pname}'] = val
         xml_targets = [
             n for n in sorted(names)
             if n == 'word/document.xml'
@@ -100,22 +163,28 @@ def _extract_docx(path):
         for part in xml_targets:
             root = ET.fromstring(zf.read(part))
             paras = []
-            for p in root.iter():
-                if p.tag.split('}')[-1] == 'p':
-                    txt = ''.join(t.text for t in p.iter() if t.tag.split('}')[-1] == 't' and t.text)
-                    if txt.strip():
-                        paras.append(txt.strip())
+            dels = []
+            for kind, txt in _iter_docx_paragraphs(root):
+                (dels if kind == 'del' else paras).append(txt)
             if paras:
                 segments.append((part, '\n'.join(paras)))
+            if dels:
+                segments.append((f'{part}(修订删除)', '\n'.join(dels)))
+        # External hyperlink targets may leak personal repos/homepages even when display text is generic.
+        for rel in sorted(n for n in names if re.fullmatch(r'word/_rels/.+\.xml\.rels', n)):
+            root = ET.fromstring(zf.read(rel))
+            urls = []
+            for elem in root:
+                target = elem.attrib.get('Target', '').strip()
+                mode = elem.attrib.get('TargetMode', '')
+                if target and (mode == 'External' or target.startswith(('http://', 'https://', 'mailto:'))):
+                    urls.append(target)
+            if urls:
+                segments.append((rel, '\n'.join(urls)))
     return metadata, segments, 'CHECKED'
 
 
-def _collect_tex_files(entry):
-    if entry.is_dir():
-        tex_files = sorted(p for p in entry.rglob('*.tex') if not any(part.startswith('.') for part in p.parts))
-        bib_files = sorted(p for p in entry.rglob('*.bib') if not any(part.startswith('.') for part in p.parts))
-        return tex_files, bib_files
-    root_dir = entry.parent.resolve()
+def _walk_tex_from(entry, root_dir):
     seen = []
     visited = set()
 
@@ -131,28 +200,83 @@ def _collect_tex_files(entry):
         seen.append(rp)
         raw = _strip_tex_comments(rp.read_text(encoding='utf-8', errors='ignore'))
         for inc in re.findall(r'\\(?:input|include|subfile)\s*\{([^}]+)\}', raw):
+            inc = inc.strip()
             cand = (rp.parent / inc) if inc.endswith('.tex') else (rp.parent / f'{inc}.tex')
             if not cand.is_file():
                 cand = (root_dir / inc) if inc.endswith('.tex') else (root_dir / f'{inc}.tex')
             walk(cand)
 
     walk(entry)
-    bibs = sorted(root_dir.glob('*.bib'))
-    return seen, bibs
+    return seen
+
+
+def _find_referenced_bibs(tex_files, root_dir):
+    bibs = []
+    seen = set()
+    for tf in tex_files:
+        raw = _strip_tex_comments(tf.read_text(encoding='utf-8', errors='ignore'))
+        for m in re.finditer(r'\\(?:bibliography|addbibresource)\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}', raw):
+            for part in m.group(1).split(','):
+                name = part.strip()
+                if not name:
+                    continue
+                if not name.endswith('.bib'):
+                    name += '.bib'
+                for base in (tf.parent, root_dir):
+                    cand = (base / name).resolve()
+                    try:
+                        cand.relative_to(root_dir)
+                    except ValueError:
+                        continue
+                    if cand.is_file() and cand not in seen:
+                        seen.add(cand)
+                        bibs.append(cand)
+    if not bibs:
+        bibs = sorted(
+            p.resolve() for p in root_dir.rglob('*.bib')
+            if not any(part.startswith('.') or part in _SKIP_TEX_DIRS for part in p.relative_to(root_dir).parts)
+        )
+    return bibs
+
+
+def _collect_tex_files(entry):
+    if entry.is_dir():
+        root_dir = entry.resolve()
+        all_tex = sorted(
+            p for p in root_dir.rglob('*.tex')
+            if not any(part.startswith('.') or part in _SKIP_TEX_DIRS for part in p.relative_to(root_dir).parts)
+        )
+        mains = [
+            p for p in all_tex
+            if '\\documentclass' in _strip_tex_comments(p.read_text(encoding='utf-8', errors='ignore'))
+        ]
+        if mains:
+            tex_files = []
+            seen = set()
+            for mp in mains:
+                for fp in _walk_tex_from(mp, root_dir):
+                    if fp not in seen:
+                        seen.add(fp)
+                        tex_files.append(fp)
+        else:
+            tex_files = [p.resolve() for p in all_tex]
+        return tex_files, _find_referenced_bibs(tex_files, root_dir)
+    root_dir = entry.parent.resolve()
+    tex_files = _walk_tex_from(entry, root_dir)
+    return tex_files, _find_referenced_bibs(tex_files, root_dir)
 
 
 def _extract_tex(path):
     tex_files, bib_files = _collect_tex_files(path)
     metadata = {}
     segments = []
-    base = path if path.is_dir() else path.parent
+    base = path.resolve() if path.is_dir() else path.parent.resolve()
     for tf in tex_files:
         rel = str(tf.relative_to(base)) if tf.is_relative_to(base) else tf.name
         clean = _strip_tex_comments(tf.read_text(encoding='utf-8', errors='ignore'))
-        for macro, val in _TEX_META_RE.findall(clean):
-            v = val.strip()
-            if v and not _is_masked(v):
-                metadata[f'{rel}:\\{macro}'] = v
+        for macro, val in _extract_tex_macros(clean):
+            if val and not _is_masked(val):
+                metadata[f'{rel}:\\{macro}'] = val
         segments.append((rel, clean))
     for bf in bib_files:
         rel = str(bf.relative_to(base)) if bf.is_relative_to(base) else bf.name
@@ -160,14 +284,31 @@ def _extract_tex(path):
     return metadata, segments, 'CHECKED'
 
 
+def _format_page_ranges(pages):
+    if not pages:
+        return ''
+    ranges = []
+    start = prev = pages[0]
+    for p in pages[1:]:
+        if p == prev + 1:
+            prev = p
+        else:
+            ranges.append(f'{start}' if start == prev else f'{start}-{prev}')
+            start = prev = p
+    ranges.append(f'{start}' if start == prev else f'{start}-{prev}')
+    return ', '.join(ranges)
+
+
 def _extract_pdf(path):
     metadata = {}
     segments = []
+    empty_pages = []
+    total_pages = None
     raw = path.read_bytes()
-    # 1. Inspect uncompressed PDF Info dict and XMP metadata directly from bytes.
+    # 1. Inspect uncompressed PDF Info dict (supporting escaped parens) and XMP metadata.
     for key in ('Author', 'Creator', 'Producer', 'Title', 'Subject', 'Keywords'):
         kb = key.encode('ascii')
-        for m in re.finditer(rb'/' + kb + rb'\s*\(([^){}]{1,300})\)', raw):
+        for m in re.finditer(rb'/' + kb + rb'\s*\(((?:\\.|[^\\()]){1,300})\)', raw):
             val = _decode_pdf_str(m.group(1))
             if val and not _is_masked(val):
                 metadata[f'PDF/{key}'] = val
@@ -180,29 +321,46 @@ def _extract_pdf(path):
             val = re.sub(r'<[^>]+>', ' ', m.group(1)).strip()
             if val and not _is_masked(val):
                 metadata[f'XMP/{tag}'] = val
-    # 2. Enrich metadata via pdfinfo when available.
+    # 2. Enrich metadata and page count via pdfinfo when available.
     if shutil.which('pdfinfo'):
-        res = subprocess.run(['pdfinfo', str(path)], capture_output=True, text=True, timeout=15)
-        if res.returncode == 0:
-            for line in res.stdout.splitlines():
-                if ':' in line:
+        try:
+            res = subprocess.run(['pdfinfo', str(path)], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=15)
+            if res.returncode == 0:
+                for line in res.stdout.splitlines():
+                    if ':' not in line:
+                        continue
                     k, v = line.split(':', 1)
-                    if k.strip() in ('Title', 'Author', 'Creator', 'Producer', 'Subject', 'Keywords') and v.strip():
-                        metadata[f'pdfinfo:{k.strip()}'] = v.strip()
+                    k, v = k.strip(), v.strip()
+                    if k == 'Pages' and v.isdigit():
+                        total_pages = int(v)
+                    elif k in ('Title', 'Author', 'Creator', 'Producer', 'Subject', 'Keywords') and v:
+                        metadata[f'pdfinfo:{k}'] = v
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     # 3. Extract text via pdftotext or pypdf if available; otherwise mark text NOT_CHECKED.
     text_status = 'NOT_CHECKED'
     if shutil.which('pdftotext'):
-        res = subprocess.run(['pdftotext', '-layout', str(path), '-'], capture_output=True, text=True, timeout=30)
-        if res.returncode == 0 and res.stdout.strip():
-            pages = res.stdout.split('\f')
-            for idx, page_txt in enumerate(pages, 1):
-                if page_txt.strip():
-                    segments.append((f'PDF第{idx}页', page_txt))
-            text_status = 'CHECKED'
+        try:
+            res = subprocess.run(['pdftotext', '-layout', str(path), '-'], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30)
+            if res.returncode == 0:
+                pages = res.stdout.split('\f')
+                if pages and not pages[-1].strip():
+                    pages = pages[:-1]
+                for idx, page_txt in enumerate(pages, 1):
+                    if page_txt.strip():
+                        segments.append((f'PDF第{idx}页', page_txt))
+                    else:
+                        empty_pages.append(idx)
+                if segments:
+                    text_status = 'CHECKED'
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     if text_status == 'NOT_CHECKED':
         try:
             import pypdf  # type: ignore
             reader = pypdf.PdfReader(str(path))
+            total_pages = total_pages or len(reader.pages)
+            empty_pages = []
             if reader.metadata:
                 for k, v in reader.metadata.items():
                     if v and str(v).strip():
@@ -211,11 +369,22 @@ def _extract_pdf(path):
                 txt = page.extract_text() or ''
                 if txt.strip():
                     segments.append((f'PDF第{idx}页', txt))
+                else:
+                    empty_pages.append(idx)
             if segments:
                 text_status = 'CHECKED'
         except Exception:
             pass
-    return metadata, segments, text_status
+    if total_pages and len(segments) + len(empty_pages) < total_pages:
+        seen = {int(re.search(r'\d+', loc).group(0)) for loc, _ in segments} | set(empty_pages)
+        empty_pages = sorted(set(empty_pages) | (set(range(1, total_pages + 1)) - seen))
+    return metadata, segments, text_status, empty_pages
+
+
+def _is_heading_like(line):
+    if _HEADING_PREFIX_RE.match(line):
+        return True
+    return len(line) <= 28 and not _SENTENCE_PUNCT_RE.search(line)
 
 
 def _scan_segments(metadata, segments, redact_terms):
@@ -232,10 +401,11 @@ def _scan_segments(metadata, segments, redact_terms):
         for term in redact_terms:
             if term and term.lower() in val.lower():
                 leaks.append({'kind': '指定敏感词(元数据)', 'location': src, 'detail': val})
-    # 2. Text body, headers, footers, comments checks
+    # 2. Text body, headers, footers, comments, revisions, hyperlink targets
     for loc, text in segments:
         if loc.endswith('.bib'):
             continue
+        is_rels = loc.endswith('.rels')
         for m in _COVER_KEY_RE.finditer(text):
             val = m.group(1).strip()
             if not _is_masked(val):
@@ -244,13 +414,27 @@ def _scan_segments(metadata, segments, redact_terms):
             stripped = line.strip()
             if not stripped:
                 continue
-            if _FORBIDDEN_SEC_RE.search(stripped) and (len(stripped) <= 45 or _TOC_LINE_RE.search(stripped)):
-                target = warnings if _TOC_LINE_RE.search(stripped) else leaks
-                kind = '目录出现需核对栏目' if _TOC_LINE_RE.search(stripped) else '盲审应隐去章节/栏目'
-                target.append({'kind': kind, 'location': f'{loc}:L{line_no}', 'detail': stripped})
+            if _FORBIDDEN_SEC_RE.search(stripped):
+                if _TOC_LINE_RE.search(stripped):
+                    warnings.append({'kind': '目录出现需核对栏目', 'location': f'{loc}:L{line_no}', 'detail': stripped})
+                elif _is_heading_like(stripped):
+                    leaks.append({'kind': '盲审应隐去章节/栏目', 'location': f'{loc}:L{line_no}', 'detail': stripped})
         for label, pat in _SELF_ID_PATTERNS:
             for m in pat.finditer(text):
                 leaks.append({'kind': label, 'location': loc, 'detail': _snippet(text, m.start(), m.end())})
+        for m in _REPO_URL_RE.finditer(text):
+            ctx = _snippet(text, m.start(), m.end(), radius=24)
+            is_self_repo = bool(_SELF_REPO_CTX_RE.search(ctx))
+            is_redacted_hit = any(term and term.lower() in m.group(0).lower() for term in redact_terms)
+            if is_self_repo or is_redacted_hit:
+                leaks.append({'kind': '疑似本文/个人代码仓库链接', 'location': loc, 'detail': ctx})
+            else:
+                label = '超链接指向外部代码仓库（请确认非作者/课题组仓库）' if is_rels else '外部代码仓库链接（请确认非作者/课题组仓库）'
+                warnings.append({'kind': label, 'location': loc, 'detail': ctx})
+        for m in _FUND_MENTION_RE.finditer(text):
+            ctx = _snippet(text, m.start(), m.end(), radius=20)
+            if not any(item['kind'] == '基金/资助项目编号' and m.group(0) in item['detail'] and item['location'] == loc for item in leaks):
+                warnings.append({'kind': '提及基金名称（请确认未附项目编号）', 'location': loc, 'detail': ctx})
         for term in redact_terms:
             if not term:
                 continue
@@ -275,20 +459,35 @@ def _expand_num_cites(spec):
 
 
 def _check_citations(segments):
-    bib_texts = [txt for loc, txt in segments if loc.endswith('.bib')]
-    doc_texts = [txt for loc, txt in segments if not loc.endswith('.bib')]
+    bib_texts = [_strip_tex_comments(txt) for loc, txt in segments if loc.endswith('.bib')]
+    doc_texts = [txt for loc, txt in segments if not loc.endswith('.bib') and not loc.endswith('.rels') and '(修订删除)' not in loc]
     joined = '\n'.join(doc_texts)
     if bib_texts:
         cited = set()
+        nocite_all = False
         for m in re.finditer(r'\\cite[a-zA-Z*]*\s*(?:\[[^\]]*\])*\s*\{([^}]+)\}', joined):
             for k in m.group(1).split(','):
                 if k.strip():
                     cited.add(k.strip())
-        defined = set(re.findall(r'(?m)@\w+\s*\{\s*([^,\s]+)\s*,', '\n'.join(bib_texts)))
-        missing = sorted(cited - defined)
-        uncited = sorted(defined - cited)
-        return {'mode': 'bibtex', 'cited_count': len(cited), 'bib_count': len(defined), 'missing_in_bib': missing, 'uncited_in_bib': uncited}
-    # Numeric citations [1], [2,3], [4-6] vs bibliography section entries.
+        for m in re.finditer(r'\\nocite\s*\{([^}]+)\}', joined):
+            for k in m.group(1).split(','):
+                ks = k.strip()
+                if ks == '*':
+                    nocite_all = True
+                elif ks:
+                    cited.add(ks)
+        all_keys = re.findall(r'(?m)@\w+\s*\{\s*([^,\s]+)\s*,', '\n'.join(bib_texts))
+        seen = set()
+        dups = sorted({k for k in all_keys if k in seen or seen.add(k)})
+        defined = set(all_keys)
+        return {
+            'mode': 'bibtex',
+            'cited_count': len(cited),
+            'bib_count': len(defined),
+            'missing_in_bib': sorted(cited - defined),
+            'uncited_in_bib': [] if nocite_all else sorted(defined - cited),
+            'duplicate_bib_keys': dups,
+        }
     bib_match = re.search(r'(?ms)^(?:#+\s*|第?\s*)*(?:参考文献|References)\s*$(.*?)(?=^(?:#+\s*)?(?:附录|Appendix|致\s*谢)\b|\Z)', joined)
     if not bib_match:
         return {'mode': 'numeric', 'status': 'NOT_CHECKED', 'reason': '未识别到独立的“参考文献”章节'}
@@ -310,7 +509,7 @@ def _check_citations(segments):
 def _extract_outline(segments, limit=80):
     outline = []
     for loc, text in segments:
-        if loc.endswith('.bib'):
+        if loc.endswith('.bib') or loc.endswith('.rels') or '(修订删除)' in loc:
             continue
         for line in text.splitlines():
             s = line.strip()
@@ -327,6 +526,7 @@ def inspect(path, *, redact_terms=(), check_citations=False, with_outline=False)
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(str(p))
+    empty_pages = []
     if p.is_dir():
         metadata, segments, text_status = _extract_tex(p)
         kind = 'tex-dir'
@@ -338,7 +538,7 @@ def inspect(path, *, redact_terms=(), check_citations=False, with_outline=False)
         elif ext == '.tex':
             metadata, segments, text_status = _extract_tex(p)
         elif ext == '.pdf':
-            metadata, segments, text_status = _extract_pdf(p)
+            metadata, segments, text_status, empty_pages = _extract_pdf(p)
         else:
             metadata, segments, text_status = {}, [(p.name, p.read_text(encoding='utf-8', errors='ignore'))], 'CHECKED'
     leaks, warnings = _scan_segments(metadata, segments, redact_terms)
@@ -350,6 +550,12 @@ def inspect(path, *, redact_terms=(), check_citations=False, with_outline=False)
         'leaks': leaks,
         'warnings': warnings,
     }
+    if empty_pages:
+        result['warnings'].append({
+            'kind': 'PDF存在无可提取文本页（疑似图片/扫描页）',
+            'location': str(p.name),
+            'detail': f'以下页码无可选文本，请人工核查匿名与声明签字：第 {_format_page_ranges(empty_pages)} 页',
+        })
     if text_status == 'NOT_CHECKED':
         result['warnings'].append({
             'kind': 'PDF正文未提取',
@@ -389,7 +595,8 @@ def main(argv=None):
             if cit.get('status') == 'NOT_CHECKED':
                 print(f"CITATIONS NOT_CHECKED: {cit.get('reason', '正文未读取')}")
             else:
-                print(f"CITATIONS ({cit['mode']}): 正文引用 {cit['cited_count']} 项，文献表 {cit['bib_count']} 项；缺失={cit['missing_in_bib']}，未引={cit['uncited_in_bib']}")
+                extra = f"，重复key={cit['duplicate_bib_keys']}" if cit.get('duplicate_bib_keys') else ''
+                print(f"CITATIONS ({cit['mode']}): 正文引用 {cit['cited_count']} 项，文献表 {cit['bib_count']} 项；缺失={cit['missing_in_bib']}，未引={cit['uncited_in_bib']}{extra}")
         if 'outline' in res and res['outline']:
             print('OUTLINE:')
             for h in res['outline']:

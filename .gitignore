@@ -9,3 +9,4 @@ local/
 reports/
 *.local.md
 *.pdf
+dist/

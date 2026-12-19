@@ -22,6 +22,7 @@ def load_module(name, path):
 
 checker = load_module('checker', ROOT / 'skills/review-masters-thesis-blind/scripts/check_review_consistency.py')
 inspector = load_module('inspector', ROOT / 'skills/review-masters-thesis-blind/scripts/check_blind_manuscript.py')
+packager = load_module('packager', ROOT / 'scripts/package_release.py')
 validator = load_module('validator', ROOT / 'scripts/validate_skills.py')
 TEMPLATE = ROOT / 'skills/review-masters-thesis-blind/references/report-template.md'
 PROFILE = ROOT / 'skills/review-masters-thesis-blind/references/zstu-review-profile.md'
@@ -415,7 +416,7 @@ class ManuscriptInspector(unittest.TestCase):
             md = Path(t) / 'leaky.md'
             md.write_text('\n'.join([
                 '作者姓名：张三',
-                '本文作者在文献[1]中提出基础框架[4]，代码见 https://github.com/alice/secret 。',
+                '本文作者在文献[1]中提出基础框架[4]，本文代码见 https://github.com/alice/secret 。',
                 '## 致谢',
                 '感谢老师。',
                 '## 攻读硕士学位期间发表的学术论文',
@@ -428,7 +429,7 @@ class ManuscriptInspector(unittest.TestCase):
             self.assertIn('封面/个人信息栏未隐去', kinds)
             self.assertIn('盲审应隐去章节/栏目', kinds)
             self.assertIn('自引措辞', kinds)
-            self.assertIn('代码仓库链接', kinds)
+            self.assertIn('疑似本文/个人代码仓库链接', kinds)
             self.assertIn('指定敏感词', kinds)
             self.assertEqual(res['citations']['missing_in_bib'], [4])
             self.assertEqual(res['citations']['uncited_in_bib'], [2])
@@ -474,6 +475,111 @@ class ManuscriptInspector(unittest.TestCase):
             self.assertIn('PDF正文未提取', warn_kinds)
             self.assertIn('生成工具元数据（请确认未含单位/个人）', warn_kinds)
             self.assertEqual(res['citations']['status'], 'NOT_CHECKED')
+
+    def test_false_positive_and_leak_tuning(self):
+        with tempfile.TemporaryDirectory() as t:
+            md = Path(t) / 'paper.md'
+            md.write_text('\n'.join([
+                '# 第1章 绪论',
+                '模型支持个人简历抽取任务。',
+                '本文暂未包含后记。',
+                '实验基于开源框架 https://github.com/pytorch/pytorch 搭建。',
+            ]), encoding='utf-8')
+            res = inspector.inspect(md)
+            self.assertEqual(res['leaks'], [])
+            self.assertTrue(any('外部代码仓库链接' in w['kind'] for w in res['warnings']))
+
+            leaky = Path(t) / 'leaky2.md'
+            leaky.write_text('\n'.join([
+                '我们在文献[2]中提出了初版方案。',
+                '本研究受国家自然科学基金（No. 62171234）资助。',
+            ]), encoding='utf-8')
+            res2 = inspector.inspect(leaky)
+            kinds = {item['kind'] for item in res2['leaks']}
+            self.assertIn('自引措辞', kinds)
+            self.assertIn('基金/资助项目编号', kinds)
+
+    def test_docx_revisions_rels_custom_and_nested_dedup(self):
+        with tempfile.TemporaryDirectory() as t:
+            docx = Path(t) / 'rev.docx'
+            with zipfile.ZipFile(docx, 'w') as zf:
+                zf.writestr('docProps/custom.xml', '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties"><property name="作者学院"><lpwstr>信息学院</lpwstr></property></Properties>')
+                zf.writestr('word/_rels/document.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="https://github.com/alice/my-thesis" TargetMode="External"/><Relationship Id="rId2" Target="https://github.com/pytorch/pytorch" TargetMode="External"/></Relationships>')
+                zf.writestr('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:del><w:r><w:delText>陈导师修订删除</w:delText></w:r></w:del><w:r><w:txbxContent><w:p><w:r><w:t>致谢</w:t></w:r></w:p></w:txbxContent></w:r></w:p></w:body></w:document>')
+            res = inspector.inspect(docx, redact_terms=('陈导师', 'alice'))
+            locs = [item['location'] for item in res['leaks']]
+            self.assertIn('docProps/custom.xml:作者学院', locs)
+            self.assertIn('word/document.xml(修订删除)', locs)
+            self.assertIn('word/_rels/document.xml.rels', locs)
+            # Nested textbox paragraph should appear once, not duplicated on outer <w:p>.
+            self.assertEqual(locs.count('word/document.xml:L1'), 1)
+            self.assertTrue(any('超链接指向外部代码仓库' in w['kind'] for w in res['warnings']))
+
+    def test_tex_nested_braces_subdir_bib_and_duplicates(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            (root / 'chapters').mkdir()
+            (root / 'bib').mkdir()
+            (root / 'build').mkdir()
+            (root / 'backup_old.tex').write_text('\\author{旧草稿作者}\n', encoding='utf-8')
+            (root / 'build/out.tex').write_text('\\author{构建缓存作者}\n', encoding='utf-8')
+            (root / 'main.tex').write_text(
+                '\\documentclass{ctexart}\n'
+                '\\author{张三\\textsuperscript{1}}\n'
+                '\\thanks{Supported by \\textbf{NSFC 62171234}.}\n'
+                '\\input{chapters/ch1}\n'
+                '\\nocite{k_nocite}\n'
+                '\\bibliography{bib/refs}\n',
+                encoding='utf-8',
+            )
+            (root / 'chapters/ch1.tex').write_text('\\chapter{绪论}\n见\\cite{k1}。\n', encoding='utf-8')
+            (root / 'bib/refs.bib').write_text(
+                '% @article{commented_key, title={Ignored}}\n'
+                '@article{k1, title={A}}\n'
+                '@article{k1, title={Duplicate}}\n'
+                '@misc{k_nocite, title={B}}\n',
+                encoding='utf-8',
+            )
+            res = inspector.inspect(root, check_citations=True)
+            meta_locs = {item['location'] for item in res['leaks'] if item['kind'] == '元数据/信息字段'}
+            self.assertIn('main.tex:\\author', meta_locs)
+            self.assertIn('main.tex:\\thanks', meta_locs)
+            self.assertFalse(any('旧草稿作者' in i['detail'] or '构建缓存作者' in i['detail'] for i in res['leaks']))
+            self.assertEqual(res['citations']['missing_in_bib'], [])
+            self.assertEqual(res['citations']['uncited_in_bib'], [])
+            self.assertEqual(res['citations']['duplicate_bib_keys'], ['k1'])
+
+    def test_pdf_escaped_parens_and_empty_pages_warning(self):
+        with tempfile.TemporaryDirectory() as t:
+            pdf = Path(t) / 'scan.pdf'
+            pdf.write_bytes(b'%PDF-1.4\n1 0 obj\n<< /Author (Zhang \\(San\\)) >>\nendobj\n')
+            fake_pdfinfo = subprocess.CompletedProcess(['pdfinfo'], 0, stdout='Pages: 3\n', stderr='')
+            fake_pdftotext = subprocess.CompletedProcess(['pdftotext'], 0, stdout='第1页正文\f\f第3页正文\f', stderr='')
+
+            def fake_which(name):
+                return f'/usr/bin/{name}' if name in ('pdfinfo', 'pdftotext') else None
+
+            def fake_run(cmd, **kwargs):
+                return fake_pdfinfo if cmd[0] == 'pdfinfo' else fake_pdftotext
+
+            with mock.patch.object(inspector.shutil, 'which', side_effect=fake_which), mock.patch.object(inspector.subprocess, 'run', side_effect=fake_run):
+                res = inspector.inspect(pdf)
+            self.assertEqual(res['text_extraction'], 'CHECKED')
+            self.assertEqual([i['detail'] for i in res['leaks']], ['Zhang (San)'])
+            self.assertTrue(any('疑似图片/扫描页' in w['kind'] and '第 2 页' in w['detail'] for w in res['warnings']))
+
+    def test_package_release_builds_clean_archives(self):
+        with tempfile.TemporaryDirectory() as t:
+            artifacts = packager.build_archives(ROOT, Path(t), version='0.5.1')
+            self.assertEqual(len(artifacts), 5)
+            for item in artifacts:
+                self.assertTrue(item['name'].endswith('-v0.5.1.zip'))
+                self.assertEqual(len(item['sha256']), 64)
+                with zipfile.ZipFile(item['path']) as zf:
+                    names = zf.namelist()
+                    self.assertFalse(any('__pycache__' in n or '.DS_Store' in n for n in names))
+            bad = subprocess.run([sys.executable, str(ROOT / 'scripts/package_release.py'), '--out-dir', t, '--verify-tag', 'v9.9.9'], capture_output=True, text=True)
+            self.assertNotEqual(bad.returncode, 0)
 
     def test_cli_exit_codes(self):
         script = str(ROOT / 'skills/review-masters-thesis-blind/scripts/check_blind_manuscript.py')

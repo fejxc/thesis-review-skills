@@ -1,6 +1,6 @@
 # Thesis Review Skills · 学位论文审查技能包
 
-[English](README.en.md) · v0.5.0 · MIT
+[English](README.en.md) · v0.5.1 · MIT
 
 面向计算机及相关学科硕士论文的五项独立 Agent Skills。让 AI 从研究问题、创新贡献、实验可信度、跨章逻辑和系统实现出发，给出有证据位置、修改优先级及验收条件的审查意见，而不只是语言润色。
 

@@ -1,0 +1,31 @@
+name: Release per-skill archives
+on:
+  push:
+    tags:
+      - 'v*'
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate skills and run unit tests
+        run: |
+          python3 scripts/validate_skills.py
+          python3 -m unittest discover -s tests -v
+      - name: Build clean per-skill zip archives
+        run: python3 scripts/package_release.py --out-dir dist --verify-tag "${{ github.ref_name }}"
+      - name: Publish or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.zip --clobber
+          else
+            gh release create "$TAG" dist/*.zip --generate-notes --title "$TAG"
+          fi

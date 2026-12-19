@@ -1,6 +1,6 @@
 # Thesis Review Skills
 
-[中文](README.md) · v0.5.0 · MIT
+[中文](README.md) · v0.5.1 · MIT
 
 Five independent, Chinese-language Agent Skills for evidence-grounded internal reviews of master's theses in computer science and related fields, covering academic and professional degrees and thesis types such as machine-learning experiments, information retrieval, NLP, computer vision and software systems. Specialist guidance for a research paradigm or a school's review form is loaded only when relevant, never imposed on every thesis.
 
